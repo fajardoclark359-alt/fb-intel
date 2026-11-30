@@ -6,6 +6,7 @@ A Meltwater-style social listening dashboard focused exclusively on Facebook. Co
 [![Frontend](https://img.shields.io/badge/Frontend-Next.js-000000?logo=nextdotjs)](https://github.com/fajardoclark359-alt/fb-intel/tree/main/frontend)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-blue?logo=python)](https://www.python.org/)
+[![CI / Live API Tests](https://github.com/fajardoclark359-alt/fb-intel/actions/workflows/ci.yml/badge.svg)](https://github.com/fajardoclark359-alt/fb-intel/actions/workflows/ci.yml)
 
 ## 🔗 Live Demo / Deployment
 
@@ -133,6 +134,26 @@ docker-compose up --build
 - Frontend: `http://localhost:3000`
 - PostgreSQL: `localhost:5432`
 - Redis: `localhost:6379`
+
+## 🧪 Running the Live Tests
+
+The backend includes a live integration test suite under `tests/test_api.py` that
+exercises every major endpoint (auth, health, pages, token status, dashboard,
+search, saved searches, webhooks). It runs on every push via GitHub Actions.
+
+Run locally:
+
+```bash
+cd backend
+pip install -r requirements.txt
+pip install pytest
+python -m pytest ../tests/test_api.py -v
+```
+
+Expected output: `7 passed`.
+
+Tests are also enforced in CI (`.github/workflows/ci.yml`) on every push and
+pull request, so the live API is verified automatically.
 
 ---
 
