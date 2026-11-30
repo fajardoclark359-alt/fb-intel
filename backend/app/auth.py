@@ -1,9 +1,10 @@
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from jose import JWTError, jwt
 from .schemas import TokenData
 
-SECRET_KEY = "fb_intel_dev_secret_change_in_production"
+SECRET_KEY = os.getenv("SECRET_KEY", "fb_intel_dev_secret_change_in_production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 

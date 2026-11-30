@@ -1,15 +1,15 @@
 fastapi==0.110.1
 uvicorn[standard]==0.27.1
 celery[redis]==5.3.4
-sqlalchemy==2.0.27
+sqlalchemy>=2.0.29
 alembic==1.13.1
-psycopg2-binary==2.9.9
+psycopg2-binary==2.9.9  # only required when using PostgreSQL (DATABASE_URL)
 python-jose[cryptography]==3.3.0
 bcrypt==4.2.0
 python-multipart==0.0.6
 python-dotenv==1.0.0
 requests==2.31.0
-pandas==2.2.2
+pandas>=2.2.3  # >=2.2.3 required for Python 3.13 wheels (unused by core app, kept for analysis tooling)
 textblob==0.17.1
 reportlab==4.0.8
 openpyxl==3.1.5

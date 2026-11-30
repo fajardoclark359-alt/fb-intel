@@ -31,6 +31,12 @@ app.add_middleware(
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/token")
 
 
+@app.get("/health")
+def health():
+    """Simple health-check endpoint for load balancers / uptime monitoring."""
+    return {"status": "ok", "service": "fb-intel"}
+
+
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
     token_data = verify_token(token)
     if token_data is None:
