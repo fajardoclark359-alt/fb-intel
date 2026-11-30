@@ -1,10 +1,14 @@
 import os
+import logging
+import time as time_module
 import requests
 from fastapi import FastAPI, Depends, HTTPException, status, Query
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, RedirectResponse
+from fastapi.requests import Request
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 from typing import Optional, List
 from datetime import datetime, timedelta, timezone
 
@@ -20,6 +24,29 @@ models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="FB-Intel: Facebook OSINT Dashboard", version="1.0.0")
 
+# Audit logger: records every API request for production hardening / compliance
+audit_logger = logging.getLogger("fbintel.audit")
+audit_logger.setLevel(logging.INFO)
+if not audit_logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(
+        logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
+    )
+    audit_logger.addHandler(_handler)
+
+
+@app.middleware("http")
+async def audit_log_middleware(request: Request, call_next):
+    start = time_module.time()
+    response = await call_next(request)
+    duration_ms = int((time_module.time() - start) * 1000)
+    client = request.client.host if request.client else "unknown"
+    audit_logger.info(
+        f"{request.method} {request.url.path} "
+        f"status={response.status_code} duration_ms={duration_ms} client={client}"
+    )
+    return response
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -32,9 +59,24 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/token")
 
 
 @app.get("/health")
-def health():
-    """Simple health-check endpoint for load balancers / uptime monitoring."""
-    return {"status": "ok", "service": "fb-intel"}
+def health(db: Session = Depends(get_db)):
+    """Health-check endpoint for load balancers / uptime monitoring.
+
+    Checks that the API is up and that the database is reachable.
+    """
+    db_ok = False
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    status_payload = {
+        "status": "ok" if db_ok else "degraded",
+        "service": "fb-intel",
+        "database": "connected" if db_ok else "disconnected",
+    }
+    return status_payload
 
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
@@ -200,6 +242,37 @@ def remove_page(page_id: int, db: Session = Depends(get_db), current_user: model
     db.delete(page)
     db.commit()
     return {"status": "deleted"}
+
+
+@app.get("/pages/{page_id}/token-status")
+def page_token_status(
+    page_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Return expiration info for a connected Page's access token."""
+    page = crud.get_page(db, page_id, current_user.id)
+    if not page:
+        raise HTTPException(status_code=404, detail="Page not found")
+    expires_at = page.token_expires_at
+    now = datetime.now(timezone.utc)
+    days_remaining = None
+    if expires_at:
+        # make expires_at timezone-aware for consistent comparison
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        delta = expires_at - now
+        days_remaining = round(delta.total_seconds() / 86400, 1)
+    return {
+        "page_id": page.id,
+        "fb_page_id": page.fb_page_id,
+        "page_name": page.page_name,
+        "token_expires_at": expires_at.isoformat() if expires_at else None,
+        "days_remaining": days_remaining,
+        "expired": bool(expires_at and expires_at <= now),
+        "is_active": page.is_active,
+        "last_collected_at": page.last_collected_at.isoformat() if page.last_collected_at else None,
+    }
 
 
 # ---------- Collection ----------

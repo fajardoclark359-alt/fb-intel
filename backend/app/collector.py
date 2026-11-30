@@ -1,5 +1,6 @@
 import requests
 import time
+import json
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 from . import crud, models
@@ -13,6 +14,11 @@ MAX_COLLECTION_RETRIES = 5
 BASE_BACKOFF_SECONDS = 2
 MAX_BACKOFF_SECONDS = 60
 
+# Proactive slow-down threshold: when Facebook's reported call_count reaches
+# this percent of the hourly limit, we insert a small delay between requests.
+RATE_LIMIT_CALL_PCT_THRESHOLD = 70
+RATE_LIMIT_PROACTIVE_DELAY_SECONDS = 1.0
+
 
 class FacebookAPIError(Exception):
     """Base exception for Facebook Graph API errors."""
@@ -24,6 +30,57 @@ class TokenError(FacebookAPIError):
 
 class RateLimitError(FacebookAPIError):
     """Raised when the Graph API rate limit is hit and retries are exhausted."""
+
+
+class RateLimiter:
+    """Tracks Graph API usage from response headers and proactively slows down.
+
+    Facebook returns X-App-Usage / X-Page-Usage headers like:
+        {"call_count":10,"total_cputime":5,"total_time":10}
+    When call_count approaches the hourly limit we insert delays to avoid
+    hard rate-limit errors (HTTP 429).
+    """
+
+    def __init__(self) -> None:
+        self.last_app_usage: Optional[Dict[str, Any]] = None
+        self.last_page_usage: Optional[Dict[str, Any]] = None
+
+    def update_from_headers(self, headers: Dict[str, str]) -> None:
+        """Parse and store usage headers from a Graph API response."""
+        for header, attr in (("X-App-Usage", "last_app_usage"),
+                             ("X-Page-Usage", "last_page_usage")):
+            raw = headers.get(header)
+            if not raw:
+                continue
+            try:
+                usage = json.loads(raw)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if isinstance(usage, dict):
+                setattr(self, attr, usage)
+
+    def should_throttle(self) -> bool:
+        """Return True if usage is high enough to warrant a proactive delay."""
+        for usage in (self.last_app_usage, self.last_page_usage):
+            if not usage:
+                continue
+            call_count = usage.get("call_count", 0)
+            try:
+                call_count = float(call_count)
+            except (TypeError, ValueError):
+                continue
+            # Facebook's documented per-app hourly call limit is 200.
+            if call_count >= RATE_LIMIT_CALL_PCT_THRESHOLD:
+                return True
+        return False
+
+    def throttle(self) -> None:
+        """Sleep briefly if usage is approaching the limit."""
+        if self.should_throttle():
+            time.sleep(RATE_LIMIT_PROACTIVE_DELAY_SECONDS)
+
+
+_rate_limiter = RateLimiter()
 
 
 def analyze_sentiment(text: Optional[str]) -> str:
@@ -86,6 +143,9 @@ def fetch_page_posts(access_token: str, page_id: str, since: Optional[str] = Non
     next_params = params
 
     while next_url:
+        # Proactively throttle if we are approaching the rate limit.
+        _rate_limiter.throttle()
+
         retries = 0
         while True:
             try:
@@ -99,6 +159,9 @@ def fetch_page_posts(access_token: str, page_id: str, since: Optional[str] = Non
                     raise FacebookAPIError(f"Graph API request failed: {str(e)}")
                 _sleep_with_backoff(retries)
                 continue
+
+            # Track usage from response headers for proactive throttling.
+            _rate_limiter.update_from_headers(dict(resp.headers))
 
             # Rate limit or transient server error -> back off and retry
             if resp.status_code in (429, 500, 502, 503, 504):
