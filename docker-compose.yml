@@ -1,0 +1,73 @@
+version: "3.8"
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: fbintel
+      POSTGRES_PASSWORD: fbintel
+      POSTGRES_DB: fbintel
+    ports:
+      - "5432:5432"
+    volumes:
+      - fbintel_db:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://fbintel:fbintel@db:5432/fbintel
+      SECRET_KEY: change_this_in_production
+      FRONTEND_URL: http://localhost:3000
+      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+      FACEBOOK_REDIRECT_URI: http://localhost:8000/auth/facebook/callback
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+      - redis
+    command: >
+      sh -c "pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  celery-worker:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://fbintel:fbintel@db:5432/fbintel
+      SECRET_KEY: change_this_in_production
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+      - backend
+    command: >
+      sh -c "pip install -r requirements.txt && celery -A app.celery_app worker --loglevel=info"
+
+  celery-beat:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://fbintel:fbintel@db:5432/fbintel
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+      - backend
+    command: >
+      sh -c "pip install -r requirements.txt && celery -A app.celery_app beat --loglevel=info"
+
+  frontend:
+    build: ./frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  fbintel_db:
