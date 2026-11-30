@@ -2,6 +2,35 @@
 
 A Meltwater-style social listening dashboard focused exclusively on Facebook. Connect Pages, collect public posts, search with keywords/boolean queries, tag sentiment, and export results. Includes scheduled collection, OAuth, alerts, webhooks, and PDF reports.
 
+[![Backend API](https://img.shields.io/badge/Backend-FastAPI-009688?logo=fastapi)](https://github.com/fajardoclark359-alt/fb-intel/tree/main/backend)
+[![Frontend](https://img.shields.io/badge/Frontend-Next.js-000000?logo=nextdotjs)](https://github.com/fajardoclark359-alt/fb-intel/tree/main/frontend)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-blue?logo=python)](https://www.python.org/)
+
+## 🔗 Live Demo / Deployment
+
+There is no hosted live instance yet. To run your own live deployment:
+
+**Option A — Docker (one command, includes Postgres + Redis + Celery):**
+```bash
+git clone https://github.com/fajardoclark359-alt/fb-intel.git
+cd fb-intel
+cp backend/.env.example backend/.env
+# Edit backend/.env with your FACEBOOK_APP_ID / FACEBOOK_APP_SECRET
+docker-compose up --build
+```
+- Backend API: `http://localhost:8000`
+- Frontend: `http://localhost:3000`
+
+**Option B — Deploy to a cloud platform:**
+- **Backend:** Render, Railway, Fly.io, or DigitalOcean App Platform (point it at `./backend`, run `uvicorn app.main:app`)
+- **Frontend:** Vercel or Netlify (point it at `./frontend`, set `NEXT_PUBLIC_API_URL` to your backend URL)
+- **Redis:** Required for Celery scheduled collection (Render/Railway Redis add-on, or self-hosted)
+
+Once deployed, replace the placeholder below with your live URL:
+
+> 🌐 **Live app:** _(deploy your own — see instructions above)_
+
 ## Architecture
 
 - **Backend:** FastAPI (Python) + SQLAlchemy + JWT auth + Celery (background tasks)
